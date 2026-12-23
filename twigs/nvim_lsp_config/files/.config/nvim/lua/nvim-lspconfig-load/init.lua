@@ -31,6 +31,11 @@ require'actions-preview'.setup {
 
 
 local cmp = require'cmp'
+local float_window = cmp.config.window.bordered {
+    winhighlight = ''
+        .. 'Normal:NormalFloat,FloatBorder:FloatBorder,CursorLine:Visual,'
+        .. 'Search:None',
+}
 cmp.setup {
     snippet = {
         expand = function(args)
@@ -43,8 +48,8 @@ cmp.setup {
         ['<CR>'] = cmp.mapping.confirm({ select = true }),
     }),
     window = {
-        completion = cmp.config.window.bordered(),
-        documentation = cmp.config.window.bordered(),
+        completion = float_window,
+        documentation = float_window,
     },
     sources = cmp.config.sources(
         {
