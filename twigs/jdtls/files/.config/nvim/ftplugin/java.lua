@@ -1,11 +1,1 @@
-local bundles = {
-    vim.fn.glob(
-        '~/.local/lib/jdtls/plugins/bundles/*.jar', 1),
-}
-require('jdtls').start_or_attach({
-    cmd = {'jdtls'},
-    capabilities = require'nvim-lspconfig-load'.capabilities(),
-    init_options = {
-        bundles = bundles,
-    },
-})
+require('jdtls').start_or_attach(require'jdtls-load')
