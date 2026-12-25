@@ -150,8 +150,38 @@ class Configuration:
             ),
         }
 
+    def should_read_vimrc(self, server: tmux.Server) -> bool:
+        """Determines whether the project .vimrc file should be read.
 
-def open(server: tmux.Server, project_root: Optional[Path], replace: bool):
+        If the current project has a project file, this is always true,
+        otherwise the user is interactively queried.
+        """
+        if self.from_file:
+            return True
+        elif (self.root / '.vimrc').exists():
+            return (
+                server.query(
+                    """
+                    This directory contains a vim resource file, but no project
+                    file.
+
+                    Do you still want to load the vim resource file?
+                    """,
+                    'yes',
+                    'no',
+                )
+                == 'yes'
+            )
+        else:
+            return False
+
+
+def open(
+    server: tmux.Server,
+    project_root: Optional[Path],
+    replace: bool,
+    retain: bool,
+):
     if project_root is not None and not replace:
         window = server.current_session.new_window(cwd=project_root)
         window.activate()
@@ -163,19 +193,25 @@ def open(server: tmux.Server, project_root: Optional[Path], replace: bool):
     window.name = configuration.display
     window.options[PROJECT_RC_VAR] = configuration.bash_rc
     if not window.is_project_window():
+        read_vimrc = configuration.should_read_vimrc(server)
+
         # Make sure we only have the current pane remaining in the window
         shell_pane = window.current_pane
         for pane in window.panes:
             if pane != shell_pane:
                 pane.kill()
 
+        if retain:
+            window.start_shell(configuration, tmux.Pane.Split.VERTICAL)
+
         window.options['main-pane-width'] = configuration.width
-        window.start_editor(configuration)
+        window.start_editor(configuration, read_vimrc)
         window.restore_layout(configuration)
 
         # Replacing the shell in the current pane will cause this process to
         # terminate
-        shell_pane.replace_shell(configuration)
+        if not retain:
+            shell_pane.replace_shell(configuration)
     else:
         if not window.has_pane(PROJECT_SHELL_VAR):
             window.start_shell(configuration)
@@ -240,27 +276,8 @@ def extend(cls: Type):
 
 
 @extend(tmux.Window)
-def window_start_editor(self, configuration: Configuration):
+def window_start_editor(self, configuration: Configuration, read_vimrc: bool):
     """Starts the editor by splitting the current pane."""
-    if configuration.from_file:
-        read_vimrc = True
-    elif (configuration.root / '.vimrc').exists():
-        read_vimrc = (
-            self.server.query(
-                """
-                This directory contains a vim resource file, but no project
-                file.
-
-                Do you still want to load the vim resource file?
-                """,
-                'yes',
-                'no',
-            )
-            == 'yes'
-        )
-    else:
-        read_vimrc = False
-
     pane = self.current_pane.split(
         SPLIT,
         ~SHELL_ORDER,
@@ -276,9 +293,11 @@ def window_start_editor(self, configuration: Configuration):
 
 
 @extend(tmux.Window)
-def window_start_shell(self, configuration: Configuration):
+def window_start_shell(
+    self, configuration: Configuration, split: tmux.Pane.Split = SPLIT
+):
     self.options[PROJECT_SHELL_VAR] = self.current_pane.split(
-        SPLIT,
+        split,
         SHELL_ORDER,
         command=['bash', '-il'],
         size=configuration.width,
@@ -344,6 +363,13 @@ if __name__ == '__main__':
         '--replace',
         help='Always replace the current window layout, even if --project-root '
         'is specified.',
+        action='store_true',
+    )
+    open_parser.add_argument(
+        '--retain',
+        help='Retain the current pane even when opening a new project in the '
+        'current window. This will cause the editor pane to open below the '
+        'current pane.',
         action='store_true',
     )
     open_parser.set_defaults(main=open)
